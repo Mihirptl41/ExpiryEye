@@ -43,6 +43,10 @@
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
           <span>Add Product</span>
         </a>
+        <a href="/scan" class="nav-item{% if initial_section == 'scan' %} is-active{% endif %}" data-nav="scan">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+          <span>Smart Scan</span>
+        </a>
 
         <div class="nav-group-label">Alerts &amp; System</div>
         <a href="/notifications" class="nav-item{% if initial_section == 'notifications' %} is-active{% endif %}" data-nav="notifications">
@@ -381,6 +385,18 @@
                   </div>
 
                   <div class="form-group">
+                    <label for="addMfgDate">Manufacturing Date (MFG) <span class="optional-tag">Optional</span></label>
+                    <input type="date" id="addMfgDate" name="mfg_date">
+                    <span class="field-error" id="err-add-mfg_date"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="addBestBefore">Best Before <span class="optional-tag">Optional</span></label>
+                    <input type="text" id="addBestBefore" name="best_before" maxlength="120" placeholder="e.g., 12 months from packaging">
+                    <span class="field-error" id="err-add-best_before"></span>
+                  </div>
+
+                  <div class="form-group">
                     <label for="addQuantity">Quantity <span class="optional-tag">Optional</span></label>
                     <input type="text" id="addQuantity" name="quantity" maxlength="60" placeholder="e.g., 2 cartons, 500 g, 1 bottle">
                     <span class="field-error" id="err-add-quantity"></span>
@@ -423,6 +439,183 @@
                 <h3>Quick Tip</h3>
                 <p class="aside-desc">For opened cosmetics or sauces, enter the <strong>Period After Opening</strong> date as the expiry date and mention the original date in Notes.</p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECTION F: SMART EXPIRY SCANNER (OCR)                         -->
+        <!-- ============================================================= -->
+        <section class="view-section{% if initial_section == 'scan' %} is-active{% endif %}" id="section-scan" data-section="scan">
+          <!-- OCR Engine Availability Banner -->
+          <div class="scan-status-banner is-hidden" id="scanStatusBanner" role="status">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+            <div id="scanStatusText">Checking OCR engine status...</div>
+          </div>
+
+          <div class="scan-layout">
+            <!-- Left: Capture / Upload & Preview -->
+            <div class="card scan-capture-card">
+              <div class="form-header">
+                <h2>Capture or Upload Product Label</h2>
+                <p>Take a clear photo of the expiry date label or upload a JPG, PNG, or WEBP image (max 8 MB). Images are processed in memory and never saved.</p>
+              </div>
+
+              <div class="scan-mode-actions">
+                <button type="button" class="btn btn-secondary" id="scanStartCameraBtn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+                  Use Camera
+                </button>
+                <label class="btn btn-secondary scan-upload-label" for="scanFileInput">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+                  Upload Image
+                </label>
+                <input type="file" id="scanFileInput" accept="image/jpeg,image/png,image/webp" capture="environment" class="sr-only-input">
+              </div>
+
+              <!-- Live Camera Panel -->
+              <div class="camera-panel is-hidden" id="cameraPanel">
+                <div class="camera-viewport">
+                  <video id="cameraVideo" autoplay playsinline muted></video>
+                  <div class="camera-guide" aria-hidden="true"></div>
+                </div>
+                <div class="camera-controls">
+                  <button type="button" class="btn btn-primary" id="cameraCaptureBtn">Capture Photo</button>
+                  <button type="button" class="btn btn-secondary" id="cameraStopBtn">Close Camera</button>
+                </div>
+                <canvas id="cameraCanvas" class="is-hidden"></canvas>
+              </div>
+
+              <!-- Dropzone -->
+              <div class="scan-dropzone" id="scanDropzone" tabindex="0" role="button" aria-label="Upload product label image">
+                <div class="empty-illustration scan-drop-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+                </div>
+                <strong>Drag &amp; drop a product photo here</strong>
+                <span>or click to browse • JPG, PNG, WEBP up to 8 MB</span>
+              </div>
+
+              <!-- Image Preview -->
+              <div class="scan-preview-wrap is-hidden" id="scanPreviewWrap">
+                <div class="scan-preview-frame">
+                  <img id="scanPreviewImg" alt="Selected product label preview">
+                </div>
+                <div class="scan-preview-meta">
+                  <span id="scanFileInfo">No file selected</span>
+                  <button type="button" class="link-btn" id="scanRemoveImgBtn">Remove</button>
+                </div>
+              </div>
+
+              <div class="scan-run-row">
+                <button type="button" class="btn btn-primary btn-full" id="scanRunBtn" disabled>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M7 12h10"/></svg>
+                  <span id="scanRunLabel">Scan Label with OCR</span>
+                </button>
+              </div>
+
+              <div class="scan-tips">
+                <strong>Tips for better accuracy:</strong>
+                <ul>
+                  <li>Ensure good lighting and avoid glare on glossy wrappers.</li>
+                  <li>Hold the camera straight and close enough that the date is sharp.</li>
+                  <li>Always double-check detected dates before saving.</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Right: Editable Review Form (NEVER auto-saves) -->
+            <div class="card form-card scan-review-card">
+              <div class="scan-review-header">
+                <div>
+                  <h2>Review Extracted Details</h2>
+                  <p>Nothing is saved automatically. Verify or edit the details below, then click <strong>Save Product</strong>.</p>
+                </div>
+                <span class="badge badge-neutral is-hidden" id="scanConfidenceBadge">Not scanned</span>
+              </div>
+
+              <!-- Warnings / Ambiguity Box -->
+              <div class="scan-warnings is-hidden" id="scanWarningsBox" role="alert"></div>
+
+              <!-- Candidate Detected Dates -->
+              <div class="scan-candidates is-hidden" id="scanCandidatesWrap">
+                <div class="scan-candidates-label">Detected dates (click to assign):</div>
+                <div class="scan-candidates-list" id="scanCandidatesList"></div>
+              </div>
+
+              <form id="scanProductForm" novalidate>
+                <div class="form-grid">
+                  <div class="form-group span-2">
+                    <label for="scanName">Product Name <span class="req">*</span></label>
+                    <input type="text" id="scanName" name="name" maxlength="120" placeholder="Detected name appears here or type manually" required>
+                    <span class="field-error" id="err-scan-name"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="scanCategory">Category <span class="req">*</span></label>
+                    <select id="scanCategory" name="category" required>
+                      <option value="">Select a category...</option>
+                      {% for cat in categories %}
+                      <option value="{{ cat }}">{{ cat }}</option>
+                      {% endfor %}
+                    </select>
+                    <span class="field-error" id="err-scan-category"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="scanExpiryDate">Expiry Date (EXP) <span class="req">*</span></label>
+                    <input type="date" id="scanExpiryDate" name="expiry_date" required>
+                    <span class="field-hint" id="scanExpiryPreview">Enter or confirm the expiry date.</span>
+                    <span class="field-error" id="err-scan-expiry_date"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="scanMfgDate">Manufacturing Date (MFG) <span class="optional-tag">Optional</span></label>
+                    <input type="date" id="scanMfgDate" name="mfg_date">
+                    <span class="field-error" id="err-scan-mfg_date"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="scanBestBefore">Best Before <span class="optional-tag">Optional</span></label>
+                    <input type="text" id="scanBestBefore" name="best_before" maxlength="120" placeholder="e.g., Best before 12 months from mfg">
+                    <span class="field-error" id="err-scan-best_before"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="scanPurchaseDate">Purchase Date <span class="optional-tag">Optional</span></label>
+                    <input type="date" id="scanPurchaseDate" name="purchase_date">
+                    <span class="field-error" id="err-scan-purchase_date"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="scanQuantity">Quantity <span class="optional-tag">Optional</span></label>
+                    <input type="text" id="scanQuantity" name="quantity" maxlength="60" placeholder="e.g., 1 pack, 500 g">
+                    <span class="field-error" id="err-scan-quantity"></span>
+                  </div>
+
+                  <div class="form-group span-2">
+                    <label for="scanNotes">Notes <span class="optional-tag">Optional</span></label>
+                    <textarea id="scanNotes" name="notes" rows="2" maxlength="500" placeholder="Storage tips, batch code, or corrections..."></textarea>
+                    <div class="notes-footer">
+                      <span class="field-error" id="err-scan-notes"></span>
+                      <span class="char-count" id="scanNotesCount">0/500</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Collapsible Raw OCR Output -->
+                <details class="scan-raw-details is-hidden" id="scanRawDetails">
+                  <summary>View raw OCR text</summary>
+                  <pre id="scanRawText"></pre>
+                </details>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary" id="scanSaveBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                    Save Product
+                  </button>
+                  <button type="button" class="btn btn-secondary" id="scanClearBtn">Clear &amp; Scan Another</button>
+                </div>
+              </form>
             </div>
           </div>
         </section>
@@ -636,6 +829,8 @@
                   <span>Vanilla JS</span>
                   <span>Python Flask</span>
                   <span>SQLite</span>
+                  <span>Tesseract OCR</span>
+                  <span>OpenCV</span>
                 </div>
                 <div class="future-note">
                   <strong>Extensible reminders:</strong> In-app notifications are generated through a dedicated backend service so email or browser push reminders can be connected later with zero changes to your product data.
@@ -690,6 +885,18 @@
             <label for="editPurchaseDate">Purchase Date <span class="optional-tag">Optional</span></label>
             <input type="date" id="editPurchaseDate" name="purchase_date">
             <span class="field-error" id="err-edit-purchase_date"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="editMfgDate">Manufacturing Date (MFG) <span class="optional-tag">Optional</span></label>
+            <input type="date" id="editMfgDate" name="mfg_date">
+            <span class="field-error" id="err-edit-mfg_date"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="editBestBefore">Best Before <span class="optional-tag">Optional</span></label>
+            <input type="text" id="editBestBefore" name="best_before" maxlength="120" placeholder="e.g., 12 months from packaging">
+            <span class="field-error" id="err-edit-best_before"></span>
           </div>
 
           <div class="form-group">

@@ -10,7 +10,8 @@ It helps households and individuals track groceries, medicines, personal care it
 
 - **Dashboard**: Live counts for total, expired, expiring today, expiring soon, and safe products, plus an expiring-today alert banner, upcoming expiries list, category-wise breakdown bars, and recently added items.
 - **My Products**: Switch between a crisp **table view** and **card grid view**, search across name/category/quantity/notes, filter by category and expiry status, sort by expiry date/name/recency, edit items in a modal, and delete with confirmation.
-- **Add Product**: Guided form with live status preview, character counter, client-side feedback, and strict server-side validation.
+- **Add Product**: Guided form with optional MFG Date and Best Before fields, live status preview, character counter, client-side feedback, and strict server-side validation.
+- **Smart Scan (OCR)**: Upload or capture a product label photo (`JPG`, `PNG`, `WEBP`, up to `8 MB`) using your camera or file picker. OpenCV preprocesses the image and Tesseract OCR extracts the product name, manufacturing date (`MFG`), expiry date (`EXP`), and `Best Before` info in memory — **never auto-saving** — so you always review/edit and explicitly click **Save Product**.
 - **Dynamic Expiry Engine**: Timezone-safe calendar date calculations using Python's `datetime.date.today()` with semantic status indicators:
   - **Red** — Expired (before today)
   - **Yellow** — Expires Today (equals today)
@@ -32,6 +33,9 @@ It helps households and individuals track groceries, medicines, personal care it
 | Vanilla JavaScript | Dynamic CRUD, live search/filters, modals, validation, and toasts |
 | Python Flask | Web server, Jinja templates, REST API, and backend validation |
 | SQLite | Persistent local relational database (`database.db`) |
+| Tesseract OCR | Local OCR engine for Smart Scan text extraction |
+| OpenCV (`opencv-python-headless`) | Image preprocessing (denoising, contrast, thresholding) |
+| Pillow | Image format validation & EXIF orientation handling |
 | Git & GitHub | Version control |
 
 Zero external frontend frameworks, Node.js, or ORMs are used. Even icons are clean inline SVGs, so ExpiryEye works completely offline.
@@ -83,7 +87,26 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### 4. Run the application
+### 4. Install Tesseract OCR (required for Smart Scan)
+
+The **Smart Scan** feature uses the local **Tesseract OCR** binary:
+
+- **Windows (PowerShell via winget):**
+  ```powershell
+  winget install --id UB-Mannheim.TesseractOCR -e
+  ```
+- **macOS (Homebrew):**
+  ```bash
+  brew install tesseract
+  ```
+- **Ubuntu / Debian:**
+  ```bash
+  sudo apt-get install tesseract-ocr
+  ```
+
+ExpiryEye automatically detects Tesseract on `PATH` and standard Windows install locations (`C:\Program Files\Tesseract-OCR\tesseract.exe`), or you can set the `TESSERACT_CMD` environment variable.
+
+### 5. Run the application
 ```bash
 python app.py
 ```
@@ -111,7 +134,9 @@ The SQLite database (`database.db`) is created automatically on first run with a
 | `POST` | `/api/notifications/restore` | Restore all dismissed reminders |
 | `GET` | `/api/settings` | Read persistent user preferences |
 | `PUT` | `/api/settings` | Update persistent user preferences |
-| `GET` | `/api/export/csv` | Download all products as a CSV file |
+| `GET` | `/api/export/csv` | Download all products (including MFG Date & Best Before) as CSV |
+| `GET` | `/api/scan/status` | Check whether local Tesseract OCR & packages are ready |
+| `POST` | `/api/scan` | Run OCR on an uploaded image (in memory; never auto-saves) |
 | `POST` | `/api/sample-data` | Populate demo items when inventory is empty |
 
 ---

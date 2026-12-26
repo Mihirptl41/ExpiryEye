@@ -59,6 +59,11 @@
       path: "/add",
       subtitle: () => "Add an item to start monitoring its expiry date automatically",
     },
+    scan: {
+      title: "Smart Scan",
+      path: "/scan",
+      subtitle: () => "Scan a product label using OCR, review extracted dates, and save safely",
+    },
     notifications: {
       title: "Notifications",
       path: "/notifications",
@@ -229,12 +234,19 @@
       renderNotifications();
     } else if (section === "settings") {
       populateSettingsForm();
+    } else if (section === "scan") {
+      checkScanStatus();
+      updateExpiryPreview("scanExpiryDate", "scanExpiryPreview");
     } else if (section === "add") {
       updateExpiryPreview("addExpiryDate", "addExpiryPreview");
       const nameInput = document.getElementById("addName");
       if (nameInput && !options.skipFocus) {
         setTimeout(() => nameInput.focus(), 60);
       }
+    }
+
+    if (section !== "scan") {
+      stopCameraStream();
     }
 
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -497,6 +509,8 @@
       .map((item) => {
         const subParts = [];
         if (item.quantity) subParts.push(item.quantity);
+        if (item.mfg_date) subParts.push(`MFG ${formatDisplayDate(item.mfg_date)}`);
+        if (item.best_before) subParts.push(item.best_before);
         if (item.notes) subParts.push(item.notes);
         return `
         <tr>
@@ -541,7 +555,15 @@
           </div>
           ${item.notes ? `<p class="pc-notes">${escapeHtml(item.notes)}</p>` : ""}
           <div class="pc-footer">
-            <span class="pc-purchase">${item.purchase_date ? `Bought ${escapeHtml(formatDisplayDate(item.purchase_date))}` : "No purchase date"}</span>
+            <span class="pc-purchase">${
+              item.mfg_date
+                ? `MFG ${escapeHtml(formatDisplayDate(item.mfg_date))}`
+                : item.purchase_date
+                ? `Bought ${escapeHtml(formatDisplayDate(item.purchase_date))}`
+                : item.best_before
+                ? escapeHtml(item.best_before)
+                : "No extra dates"
+            }</span>
             <div class="pc-actions">
               <button type="button" class="icon-btn" data-edit-id="${item.id}" title="Edit" aria-label="Edit ${escapeHtml(item.name)}">${ICONS.edit}</button>
               <button type="button" class="icon-btn danger" data-delete-id="${item.id}" data-delete-name="${escapeHtml(item.name)}" title="Delete" aria-label="Delete ${escapeHtml(item.name)}">${ICONS.trash}</button>
@@ -667,6 +689,18 @@
       }
     }
 
+    if (data.mfg_date) {
+      if (!parseIsoParts(data.mfg_date)) {
+        errors.mfg_date = "Enter a valid manufacturing date.";
+      } else if (data.expiry_date && daysBetweenIso(data.mfg_date, data.expiry_date) < 0) {
+        errors.mfg_date = "Manufacturing date cannot be after the expiry date.";
+      }
+    }
+
+    if (data.best_before && data.best_before.length > 120) {
+      errors.best_before = "Best before info must be 120 characters or fewer.";
+    }
+
     if (data.quantity && data.quantity.length > 60) {
       errors.quantity = "Quantity must be 60 characters or fewer.";
     }
@@ -714,6 +748,8 @@
       category: document.getElementById(`${prefix}Category`).value,
       expiry_date: document.getElementById(`${prefix}ExpiryDate`).value,
       purchase_date: document.getElementById(`${prefix}PurchaseDate`).value,
+      mfg_date: document.getElementById(`${prefix}MfgDate`).value,
+      best_before: document.getElementById(`${prefix}BestBefore`).value.trim(),
       quantity: document.getElementById(`${prefix}Quantity`).value.trim(),
       notes: document.getElementById(`${prefix}Notes`).value.trim(),
     };
@@ -732,6 +768,8 @@
       document.getElementById("editCategory").value = p.category;
       document.getElementById("editExpiryDate").value = p.expiry_date;
       document.getElementById("editPurchaseDate").value = p.purchase_date || "";
+      document.getElementById("editMfgDate").value = p.mfg_date || "";
+      document.getElementById("editBestBefore").value = p.best_before || "";
       document.getElementById("editQuantity").value = p.quantity || "";
       document.getElementById("editNotes").value = p.notes || "";
       document.getElementById("editNotesCount").textContent = `${(p.notes || "").length}/500`;
@@ -866,6 +904,7 @@
         "/": "dashboard",
         "/products": "products",
         "/add": "add",
+        "/scan": "scan",
         "/notifications": "notifications",
         "/settings": "settings",
       };
@@ -1189,6 +1228,372 @@
   }
 
   // -------------------------------------------------------------------------
+  // Smart Expiry Scanner (Camera, Upload, OCR Review Form)
+  // -------------------------------------------------------------------------
+  let scanSelectedFile = null;
+  let scanPreviewUrl = null;
+  let cameraStream = null;
+
+  async function checkScanStatus() {
+    const banner = document.getElementById("scanStatusBanner");
+    const textEl = document.getElementById("scanStatusText");
+    if (!banner || !textEl) return;
+    try {
+      const status = await apiFetch("/api/scan/status");
+      if (status.available) {
+        banner.className = "scan-status-banner is-ready";
+        textEl.textContent = `OCR ready — ${status.message}`;
+      } else {
+        banner.className = "scan-status-banner is-warning";
+        textEl.textContent = status.message || "Tesseract OCR is not configured yet.";
+      }
+    } catch (_err) {
+      banner.className = "scan-status-banner is-warning";
+      textEl.textContent = "Could not verify OCR engine status. You can still enter product details manually.";
+    }
+  }
+
+  function setScanPreview(file) {
+    const allowedTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+    const maxBytes = 8 * 1024 * 1024;
+    if (!file) return;
+
+    const extOk = /\.(jpe?g|png|webp)$/i.test(file.name || "");
+    if (!allowedTypes.has(file.type) && !extOk) {
+      showToast("Please choose a JPG, PNG, or WEBP image.", "error");
+      return;
+    }
+    if (file.size === 0) {
+      showToast("Selected image file is empty.", "error");
+      return;
+    }
+    if (file.size > maxBytes) {
+      showToast("Image exceeds the 8 MB limit. Please choose a smaller photo.", "error");
+      return;
+    }
+
+    scanSelectedFile = file;
+    if (scanPreviewUrl) URL.revokeObjectURL(scanPreviewUrl);
+    scanPreviewUrl = URL.createObjectURL(file);
+
+    document.getElementById("scanPreviewImg").src = scanPreviewUrl;
+    const sizeKb = file.size >= 1024 * 1024
+      ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+      : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    document.getElementById("scanFileInfo").textContent = `${file.name || "captured-label.jpg"} (${sizeKb})`;
+    document.getElementById("scanDropzone").classList.add("is-hidden");
+    document.getElementById("scanPreviewWrap").classList.remove("is-hidden");
+    document.getElementById("scanRunBtn").disabled = false;
+  }
+
+  function clearScanImage() {
+    scanSelectedFile = null;
+    if (scanPreviewUrl) {
+      URL.revokeObjectURL(scanPreviewUrl);
+      scanPreviewUrl = null;
+    }
+    document.getElementById("scanFileInput").value = "";
+    document.getElementById("scanPreviewImg").removeAttribute("src");
+    document.getElementById("scanPreviewWrap").classList.add("is-hidden");
+    document.getElementById("scanDropzone").classList.remove("is-hidden");
+    document.getElementById("scanRunBtn").disabled = true;
+  }
+
+  function stopCameraStream() {
+    if (cameraStream) {
+      cameraStream.getTracks().forEach((track) => track.stop());
+      cameraStream = null;
+    }
+    const video = document.getElementById("cameraVideo");
+    if (video) video.srcObject = null;
+    const panel = document.getElementById("cameraPanel");
+    if (panel) panel.classList.add("is-hidden");
+  }
+
+  async function startCameraStream() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showToast("Camera API is not supported in this browser. Please upload an image instead.", "warning");
+      return;
+    }
+    try {
+      stopCameraStream();
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false,
+      });
+      const video = document.getElementById("cameraVideo");
+      video.srcObject = cameraStream;
+      document.getElementById("cameraPanel").classList.remove("is-hidden");
+    } catch (_err) {
+      showToast("Camera permission denied or no camera available. You can upload an image instead.", "warning");
+    }
+  }
+
+  function captureCameraPhoto() {
+    const video = document.getElementById("cameraVideo");
+    const canvas = document.getElementById("cameraCanvas");
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      showToast("Camera is still initializing. Please try again in a moment.", "warning");
+      return;
+    }
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          showToast("Failed to capture photo. Please try again.", "error");
+          return;
+        }
+        const file = new File([blob], `camera-scan-${Date.now()}.jpg`, { type: "image/jpeg" });
+        setScanPreview(file);
+        stopCameraStream();
+        showToast("Photo captured. Click 'Scan Label with OCR' to extract details.");
+      },
+      "image/jpeg",
+      0.92
+    );
+  }
+
+  function renderScanResult(result) {
+    clearFormErrors("scan");
+    document.getElementById("scanName").value = result.product_name || "";
+    if (result.suggested_category) {
+      document.getElementById("scanCategory").value = result.suggested_category;
+    }
+    // Never invent missing dates — leave blank if not detected
+    document.getElementById("scanExpiryDate").value = result.expiry_date || "";
+    document.getElementById("scanMfgDate").value = result.mfg_date || "";
+    document.getElementById("scanBestBefore").value = result.best_before || "";
+    updateExpiryPreview("scanExpiryDate", "scanExpiryPreview");
+
+    // Confidence badge
+    const badge = document.getElementById("scanConfidenceBadge");
+    badge.className = "badge";
+    const conf = result.confidence || "none";
+    if (conf === "high") {
+      badge.classList.add("badge-safe");
+      badge.innerHTML = `<span class="dot"></span>High confidence (${result.ocr_confidence || 0}%)`;
+    } else if (conf === "medium") {
+      badge.classList.add("badge-today");
+      badge.innerHTML = `<span class="dot"></span>Medium confidence (${result.ocr_confidence || 0}%)`;
+    } else if (conf === "low") {
+      badge.classList.add("badge-soon");
+      badge.innerHTML = `<span class="dot"></span>Needs review (${result.ocr_confidence || 0}%)`;
+    } else {
+      badge.classList.add("badge-expired");
+      badge.innerHTML = `<span class="dot"></span>No expiry detected`;
+    }
+    badge.classList.remove("is-hidden");
+
+    // Warnings list
+    const warnBox = document.getElementById("scanWarningsBox");
+    if (result.warnings && result.warnings.length > 0) {
+      warnBox.innerHTML =
+        `<strong>Please review before saving:</strong><ul>` +
+        result.warnings.map((w) => `<li>${escapeHtml(w)}</li>`).join("") +
+        `</ul>`;
+      warnBox.classList.remove("is-hidden");
+    } else {
+      warnBox.classList.add("is-hidden");
+      warnBox.innerHTML = "";
+    }
+
+    // Candidate dates (clickable chips)
+    const candWrap = document.getElementById("scanCandidatesWrap");
+    const candList = document.getElementById("scanCandidatesList");
+    if (result.candidate_dates && result.candidate_dates.length > 0) {
+      const roleLabels = {
+        exp: "EXP",
+        best_before: "Best Before",
+        mfg: "MFG",
+        estimated: "Est.",
+        unknown: "Unlabeled",
+      };
+      candList.innerHTML = result.candidate_dates
+        .map((c) => {
+          const label = roleLabels[c.role] || "Date";
+          return `
+            <div class="candidate-pill candidate-${escapeHtml(c.role)}">
+              <span class="cand-role">${escapeHtml(label)}</span>
+              <span class="cand-raw">${escapeHtml(c.raw)}</span>
+              <button type="button" class="cand-apply" data-apply-date="${escapeHtml(c.iso)}" data-apply-target="exp" title="Use as Expiry Date">→ EXP</button>
+              <button type="button" class="cand-apply" data-apply-date="${escapeHtml(c.iso)}" data-apply-target="mfg" title="Use as MFG Date">→ MFG</button>
+            </div>`;
+        })
+        .join("");
+      candWrap.classList.remove("is-hidden");
+    } else {
+      candWrap.classList.add("is-hidden");
+      candList.innerHTML = "";
+    }
+
+    // Raw OCR text viewer
+    const rawDetails = document.getElementById("scanRawDetails");
+    if (result.raw_text && result.raw_text.trim()) {
+      document.getElementById("scanRawText").textContent = result.raw_text;
+      rawDetails.classList.remove("is-hidden");
+    } else {
+      rawDetails.classList.add("is-hidden");
+      document.getElementById("scanRawText").textContent = "";
+    }
+  }
+
+  function resetScanReview() {
+    clearScanImage();
+    stopCameraStream();
+    clearFormErrors("scan");
+    document.getElementById("scanProductForm").reset();
+    document.getElementById("scanNotesCount").textContent = "0/500";
+    document.getElementById("scanConfidenceBadge").classList.add("is-hidden");
+    document.getElementById("scanWarningsBox").classList.add("is-hidden");
+    document.getElementById("scanCandidatesWrap").classList.add("is-hidden");
+    document.getElementById("scanRawDetails").classList.add("is-hidden");
+    updateExpiryPreview("scanExpiryDate", "scanExpiryPreview");
+  }
+
+  function bindScanEvents() {
+    const fileInput = document.getElementById("scanFileInput");
+    const dropzone = document.getElementById("scanDropzone");
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files && fileInput.files[0]) {
+        setScanPreview(fileInput.files[0]);
+      }
+    });
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+
+    ["dragenter", "dragover"].forEach((evtName) => {
+      dropzone.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        dropzone.classList.add("is-dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((evtName) => {
+      dropzone.addEventListener(evtName, (e) => {
+        e.preventDefault();
+        dropzone.classList.remove("is-dragover");
+      });
+    });
+    dropzone.addEventListener("drop", (e) => {
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]) {
+        setScanPreview(e.dataTransfer.files[0]);
+      }
+    });
+
+    document.getElementById("scanRemoveImgBtn").addEventListener("click", clearScanImage);
+    document.getElementById("scanStartCameraBtn").addEventListener("click", startCameraStream);
+    document.getElementById("cameraCaptureBtn").addEventListener("click", captureCameraPhoto);
+    document.getElementById("cameraStopBtn").addEventListener("click", stopCameraStream);
+    document.getElementById("scanClearBtn").addEventListener("click", resetScanReview);
+
+    // Delegate candidate date chip buttons
+    document.getElementById("scanCandidatesList").addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-apply-date]");
+      if (!btn) return;
+      const iso = btn.dataset.applyDate;
+      const target = btn.dataset.applyTarget;
+      if (target === "mfg") {
+        document.getElementById("scanMfgDate").value = iso;
+        showToast(`Set MFG Date to ${formatDisplayDate(iso)}`);
+      } else {
+        document.getElementById("scanExpiryDate").value = iso;
+        updateExpiryPreview("scanExpiryDate", "scanExpiryPreview");
+        showToast(`Set Expiry Date to ${formatDisplayDate(iso)}`);
+      }
+    });
+
+    // Run OCR Scan
+    document.getElementById("scanRunBtn").addEventListener("click", async () => {
+      if (!scanSelectedFile) {
+        showToast("Please upload or capture an image first.", "warning");
+        return;
+      }
+      const btn = document.getElementById("scanRunBtn");
+      const label = document.getElementById("scanRunLabel");
+      btn.disabled = true;
+      label.textContent = "Scanning label...";
+
+      try {
+        const formData = new FormData();
+        formData.append("image", scanSelectedFile);
+        const res = await fetch("/api/scan", { method: "POST", body: formData });
+        let data = {};
+        try {
+          data = await res.json();
+        } catch (_err) {
+          data = {};
+        }
+        if (!res.ok) {
+          throw new Error(data.error || "Could not scan this image.");
+        }
+        renderScanResult(data);
+        if (data.expiry_date) {
+          showToast("Scan complete. Please review extracted details before saving.");
+        } else {
+          showToast("No expiry date found. You can enter it manually below.", "warning");
+        }
+      } catch (err) {
+        showToast(err.message, "error");
+      } finally {
+        btn.disabled = !scanSelectedFile;
+        label.textContent = "Scan Label with OCR";
+      }
+    });
+
+    // Live expiry preview & notes counter in scan review form
+    const scanExpiry = document.getElementById("scanExpiryDate");
+    scanExpiry.addEventListener("change", () => updateExpiryPreview("scanExpiryDate", "scanExpiryPreview"));
+    scanExpiry.addEventListener("input", () => updateExpiryPreview("scanExpiryDate", "scanExpiryPreview"));
+    document.getElementById("scanNotes").addEventListener("input", (e) => {
+      document.getElementById("scanNotesCount").textContent = `${e.target.value.length}/500`;
+    });
+
+    // Explicit Save Product -> calls EXISTING POST /api/products endpoint
+    document.getElementById("scanProductForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearFormErrors("scan");
+      const payload = readFormValues("scan");
+      const clientErrors = validateClientProduct(payload);
+      if (Object.keys(clientErrors).length > 0) {
+        applyFormErrors("scan", clientErrors);
+        return;
+      }
+
+      const saveBtn = document.getElementById("scanSaveBtn");
+      saveBtn.disabled = true;
+      try {
+        const res = await apiFetch("/api/products", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        showToast(res.message || "Product saved successfully.");
+        resetScanReview();
+        state.filters.search = "";
+        state.filters.category = "all";
+        state.filters.status = "all";
+        document.getElementById("searchInput").value = "";
+        await refreshAllData();
+        navigateTo("products");
+      } catch (err) {
+        if (err.errors && Object.keys(err.errors).length > 0) {
+          applyFormErrors("scan", err.errors);
+        }
+        showToast(err.message, "error");
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // Initialize App
   // -------------------------------------------------------------------------
   function init() {
@@ -1200,6 +1605,10 @@
     renderNotifications();
     updateExpiryPreview("addExpiryDate", "addExpiryPreview");
     bindEvents();
+    bindScanEvents();
+    if (state.activeSection === "scan") {
+      checkScanStatus();
+    }
   }
 
   init();

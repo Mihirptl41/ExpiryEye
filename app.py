@@ -22,6 +22,8 @@ from typing import Any
 
 from flask import Flask, Response, g, jsonify, render_template, request, send_from_directory
 
+import scanner
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_PATH = os.environ.get("EXPIRYEYE_DB_PATH", os.path.join(BASE_DIR, "database.db"))
 
@@ -66,7 +68,8 @@ DEFAULT_SETTINGS: dict[str, str] = {
 
 app = Flask(__name__)
 app.json.sort_keys = False
-app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024  # 1 MB request payload limit
+# Raised to 8 MB to support Smart Scan image uploads (JSON routes remain small)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 
 
 @app.after_request
@@ -77,7 +80,7 @@ def add_security_headers(response: Response) -> Response:
     response.headers.setdefault("Referrer-Policy", "same-origin")
     response.headers.setdefault(
         "Content-Security-Policy",
-        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
         "script-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
     )
     return response
@@ -123,6 +126,8 @@ def init_db() -> None:
             category TEXT NOT NULL,
             expiry_date TEXT NOT NULL,
             purchase_date TEXT,
+            mfg_date TEXT,
+            best_before TEXT,
             quantity TEXT,
             notes TEXT,
             created_at TEXT NOT NULL,
@@ -149,6 +154,15 @@ def init_db() -> None:
         );
         """
     )
+
+    # Safe incremental migration for existing databases (preserves all records)
+    existing_columns = {
+        row[1] for row in conn.execute("PRAGMA table_info(products)").fetchall()
+    }
+    if "mfg_date" not in existing_columns:
+        conn.execute("ALTER TABLE products ADD COLUMN mfg_date TEXT;")
+    if "best_before" not in existing_columns:
+        conn.execute("ALTER TABLE products ADD COLUMN best_before TEXT;")
 
     for key, value in DEFAULT_SETTINGS.items():
         conn.execute(
@@ -304,6 +318,8 @@ def enrich_product_row(
         "category": row["category"],
         "expiry_date": row["expiry_date"],
         "purchase_date": row["purchase_date"] or "",
+        "mfg_date": row["mfg_date"] or "",
+        "best_before": row["best_before"] or "",
         "quantity": row["quantity"] or "",
         "notes": row["notes"] or "",
         "created_at": row["created_at"],
@@ -372,6 +388,23 @@ def validate_product_payload(payload: dict[str, Any]) -> tuple[dict[str, Any] | 
         elif expiry_parsed is not None and purchase_parsed > expiry_parsed:
             errors["purchase_date"] = "Purchase date cannot be after the expiry date."
 
+    mfg_raw, mfg_ok = _read_optional_str(payload, "mfg_date")
+    mfg_parsed = None
+    if not mfg_ok:
+        errors["mfg_date"] = "Manufacturing date must be text (YYYY-MM-DD)."
+    elif mfg_raw:
+        mfg_parsed = parse_iso_date(mfg_raw)
+        if mfg_parsed is None:
+            errors["mfg_date"] = "Enter a valid manufacturing date (YYYY-MM-DD)."
+        elif expiry_parsed is not None and mfg_parsed > expiry_parsed:
+            errors["mfg_date"] = "Manufacturing date cannot be after the expiry date."
+
+    best_before, bb_ok = _read_optional_str(payload, "best_before")
+    if not bb_ok:
+        errors["best_before"] = "Best before info must be text."
+    elif len(best_before) > 120:
+        errors["best_before"] = "Best before info must be 120 characters or fewer."
+
     quantity, qty_ok = _read_optional_str(payload, "quantity")
     if not qty_ok:
         errors["quantity"] = "Quantity must be text."
@@ -392,6 +425,8 @@ def validate_product_payload(payload: dict[str, Any]) -> tuple[dict[str, Any] | 
         "category": category,
         "expiry_date": expiry_parsed.isoformat() if expiry_parsed else expiry_raw,
         "purchase_date": purchase_parsed.isoformat() if purchase_parsed else None,
+        "mfg_date": mfg_parsed.isoformat() if mfg_parsed else None,
+        "best_before": best_before or None,
         "quantity": quantity or None,
         "notes": notes or None,
     }
@@ -596,8 +631,11 @@ def query_filtered_products(
     search_clean = search.strip()
     if search_clean:
         like_term = f"%{search_clean}%"
-        conditions.append("(name LIKE ? OR category LIKE ? OR COALESCE(notes, '') LIKE ? OR COALESCE(quantity, '') LIKE ?)")
-        params.extend([like_term, like_term, like_term, like_term])
+        conditions.append(
+            "(name LIKE ? OR category LIKE ? OR COALESCE(notes, '') LIKE ? "
+            "OR COALESCE(quantity, '') LIKE ? OR COALESCE(best_before, '') LIKE ?)"
+        )
+        params.extend([like_term, like_term, like_term, like_term, like_term])
 
     category_clean = category.strip()
     if category_clean and category_clean.lower() != "all":
@@ -721,6 +759,11 @@ def add_product_page():
     return render_page("add")
 
 
+@app.route("/scan")
+def scan_product_page():
+    return render_page("scan")
+
+
 @app.route("/notifications")
 def notifications_page():
     return render_page("notifications")
@@ -799,14 +842,16 @@ def api_create_product():
     db = get_db()
     cursor = db.execute(
         """
-        INSERT INTO products (name, category, expiry_date, purchase_date, quantity, notes, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO products (name, category, expiry_date, purchase_date, mfg_date, best_before, quantity, notes, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             cleaned["name"],
             cleaned["category"],
             cleaned["expiry_date"],
             cleaned["purchase_date"],
+            cleaned["mfg_date"],
+            cleaned["best_before"],
             cleaned["quantity"],
             cleaned["notes"],
             now_iso,
@@ -848,7 +893,7 @@ def api_update_product(product_id: int):
         """
         UPDATE products
         SET name = ?, category = ?, expiry_date = ?, purchase_date = ?,
-            quantity = ?, notes = ?, updated_at = ?
+            mfg_date = ?, best_before = ?, quantity = ?, notes = ?, updated_at = ?
         WHERE id = ?
         """,
         (
@@ -856,6 +901,8 @@ def api_update_product(product_id: int):
             cleaned["category"],
             cleaned["expiry_date"],
             cleaned["purchase_date"],
+            cleaned["mfg_date"],
+            cleaned["best_before"],
             cleaned["quantity"],
             cleaned["notes"],
             now_iso,
@@ -1100,7 +1147,9 @@ def api_export_csv():
             "ID",
             "Name",
             "Category",
+            "MFG Date",
             "Expiry Date",
+            "Best Before",
             "Purchase Date",
             "Quantity",
             "Days Remaining",
@@ -1114,7 +1163,9 @@ def api_export_csv():
                 item["id"],
                 _sanitize_csv_cell(item["name"]),
                 _sanitize_csv_cell(item["category"]),
+                item["mfg_date"],
                 item["expiry_date"],
+                _sanitize_csv_cell(item["best_before"]),
                 item["purchase_date"],
                 _sanitize_csv_cell(item["quantity"]),
                 item["days_remaining"],
@@ -1130,6 +1181,46 @@ def api_export_csv():
         mimetype="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# API Routes — Smart Expiry Scanner (OCR)
+# ---------------------------------------------------------------------------
+
+@app.route("/api/scan/status", methods=["GET"])
+def api_scan_status():
+    """Report whether local Tesseract OCR and preprocessing libraries are ready."""
+    return jsonify(scanner.get_ocr_status())
+
+
+@app.route("/api/scan", methods=["POST"])
+def api_scan_product():
+    """
+    Accept an uploaded or camera-captured image, run OpenCV + Tesseract OCR in
+    memory, and return extracted fields for human review.
+
+    NOTE: This endpoint NEVER saves anything to the database automatically.
+    Users review/edit the values and explicitly click 'Save Product' (POST /api/products).
+    """
+    if "image" not in request.files:
+        return jsonify({"error": "No image file provided. Please upload or capture a photo."}), 400
+
+    uploaded = request.files["image"]
+    filename = uploaded.filename or ""
+    if not filename:
+        return jsonify({"error": "No image selected. Please choose a JPG, PNG, or WEBP file."}), 400
+
+    file_bytes = uploaded.read()
+    try:
+        result = scanner.scan_product_image(file_bytes, filename)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 503
+    except Exception:
+        return jsonify({"error": "Unable to process this image right now. Please enter details manually."}), 500
+
+    return jsonify(result)
 
 
 @app.route("/api/sample-data", methods=["POST"])
