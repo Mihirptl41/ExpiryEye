@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ExpiryEye – Smart Expiry Date Manager</title>
+  <meta name="description" content="Track product expiry dates, reduce waste, and stay on top of upcoming reminders with ExpiryEye.">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/logo.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  <div class="app-shell" id="appShell">
+    <!-- Mobile Sidebar Overlay -->
+    <div class="sidebar-overlay" id="sidebarOverlay" aria-hidden="true"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <a href="/" class="brand-link" data-nav="dashboard">
+          <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="ExpiryEye logo" class="brand-logo">
+          <div class="brand-text">
+            <span class="brand-name">ExpiryEye</span>
+            <span class="brand-tagline">Smart Expiry Manager</span>
+          </div>
+        </a>
+        <button type="button" class="icon-btn sidebar-close" id="sidebarClose" aria-label="Close navigation menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">Overview</div>
+        <a href="/" class="nav-item{% if initial_section == 'dashboard' %} is-active{% endif %}" data-nav="dashboard">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="9" x="3" y="3" rx="1.5"/><rect width="7" height="5" x="14" y="3" rx="1.5"/><rect width="7" height="9" x="14" y="12" rx="1.5"/><rect width="7" height="5" x="3" y="16" rx="1.5"/></svg>
+          <span>Dashboard</span>
+        </a>
+        <a href="/products" class="nav-item{% if initial_section == 'products' %} is-active{% endif %}" data-nav="products">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span>My Products</span>
+          <span class="nav-pill" id="sidebarProductsCount">{{ bootstrap.dashboard.stats.total }}</span>
+        </a>
+        <a href="/add" class="nav-item{% if initial_section == 'add' %} is-active{% endif %}" data-nav="add">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8"/><path d="M8 12h8"/></svg>
+          <span>Add Product</span>
+        </a>
+
+        <div class="nav-group-label">Alerts &amp; System</div>
+        <a href="/notifications" class="nav-item{% if initial_section == 'notifications' %} is-active{% endif %}" data-nav="notifications">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span>Notifications</span>
+          <span class="nav-badge{% if bootstrap.notifications.count == 0 %} is-hidden{% endif %}" id="sidebarNotifBadge">{{ bootstrap.notifications.count }}</span>
+        </a>
+        <a href="/settings" class="nav-item{% if initial_section == 'settings' %} is-active{% endif %}" data-nav="settings">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Settings</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="reminder-window-card">
+          <div class="rw-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          </div>
+          <div class="rw-body">
+            <div class="rw-title">Alert Window</div>
+            <div class="rw-value"><span id="sidebarReminderDays">{{ settings.reminder_days }}</span> <span id="sidebarReminderUnit">{{ 'day' if settings.reminder_days == 1 else 'days' }}</span> before expiry</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Area -->
+    <div class="main-area">
+      <!-- Top Header Bar -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn menu-toggle" id="menuToggle" aria-label="Open navigation menu">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+          </button>
+          <div class="topbar-heading">
+            <h1 class="page-title" id="pageTitle">Dashboard</h1>
+            <p class="page-subtitle" id="pageSubtitle">Track expiry dates and stay ahead of waste</p>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="topbar-date" id="topbarDate" title="Today's local date"></div>
+          <button type="button" class="icon-btn bell-btn" id="topbarNotifBtn" data-nav="notifications" aria-label="View notifications">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+            <span class="bell-badge{% if bootstrap.notifications.count == 0 %} is-hidden{% endif %}" id="topbarNotifBadge">{{ bootstrap.notifications.count }}</span>
+          </button>
+          <button type="button" class="btn btn-primary btn-sm topbar-add-btn" data-nav="add">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            <span>Add Product</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Page Content Container -->
+      <main class="content">
+        <!-- ============================================================= -->
+        <!-- SECTION A: DASHBOARD                                          -->
+        <!-- ============================================================= -->
+        <section class="view-section{% if initial_section == 'dashboard' %} is-active{% endif %}" id="section-dashboard" data-section="dashboard">
+          <!-- KPI Stat Cards -->
+          <div class="stats-grid" id="dashboardStats">
+            <button type="button" class="stat-card" data-jump-status="all">
+              <div class="stat-top">
+                <span class="stat-label">Total Products</span>
+                <span class="stat-icon icon-neutral">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+                </span>
+              </div>
+              <div class="stat-value" id="statTotal">{{ bootstrap.dashboard.stats.total }}</div>
+              <div class="stat-meta">Tracked in inventory</div>
+            </button>
+
+            <button type="button" class="stat-card stat-card-expired" data-jump-status="expired">
+              <div class="stat-top">
+                <span class="stat-label">Expired</span>
+                <span class="stat-icon icon-expired">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+                </span>
+              </div>
+              <div class="stat-value" id="statExpired">{{ bootstrap.dashboard.stats.expired }}</div>
+              <div class="stat-meta">Past expiry date</div>
+            </button>
+
+            <button type="button" class="stat-card stat-card-today" data-jump-status="today">
+              <div class="stat-top">
+                <span class="stat-label">Expires Today</span>
+                <span class="stat-icon icon-today">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/><path d="m9 16 2 2 4-4"/></svg>
+                </span>
+              </div>
+              <div class="stat-value" id="statToday">{{ bootstrap.dashboard.stats.today }}</div>
+              <div class="stat-meta">Check or use today</div>
+            </button>
+
+            <button type="button" class="stat-card stat-card-soon" data-jump-status="soon">
+              <div class="stat-top">
+                <span class="stat-label">Expiring Soon</span>
+                <span class="stat-icon icon-soon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+                </span>
+              </div>
+              <div class="stat-value" id="statSoon">{{ bootstrap.dashboard.stats.soon }}</div>
+              <div class="stat-meta" id="statSoonMeta">{% if settings.reminder_days == 1 %}1 day remaining{% else %}Within 1–{{ settings.reminder_days }} days{% endif %}</div>
+            </button>
+
+            <button type="button" class="stat-card stat-card-safe" data-jump-status="safe">
+              <div class="stat-top">
+                <span class="stat-label">Safe</span>
+                <span class="stat-icon icon-safe">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+                </span>
+              </div>
+              <div class="stat-value" id="statSafe">{{ bootstrap.dashboard.stats.safe }}</div>
+              <div class="stat-meta" id="statSafeMeta">More than {{ settings.reminder_days }} days left</div>
+            </button>
+          </div>
+
+          <!-- Dashboard Empty State (shown when 0 products) -->
+          <div class="card empty-state-hero is-hidden" id="dashboardEmpty">
+            <div class="empty-illustration">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+            </div>
+            <h2>Start tracking your products</h2>
+            <p>Add groceries, medicines, cosmetics, or household supplies to see automatic expiry alerts and avoid unnecessary waste.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn btn-primary" data-nav="add">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                Add Your First Product
+              </button>
+              <button type="button" class="btn btn-secondary" id="loadSampleBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M8 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-4"/></svg>
+                Load Sample Items
+              </button>
+            </div>
+          </div>
+
+          <!-- Dashboard Populated Grid -->
+          <div id="dashboardContent">
+            <!-- Expiring Today Highlight Banner -->
+            <div class="today-banner is-hidden" id="expiringTodayBanner">
+              <div class="today-banner-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+              </div>
+              <div class="today-banner-body">
+                <strong id="todayBannerTitle">Products expiring today</strong>
+                <div class="today-banner-chips" id="expiringTodayList"></div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-jump-status="today">View all</button>
+            </div>
+
+            <div class="dashboard-grid">
+              <!-- Upcoming Expiry List -->
+              <div class="card panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 class="panel-title">Upcoming Expiries</h2>
+                    <p class="panel-subtitle">Next items reaching their expiry date</p>
+                  </div>
+                  <button type="button" class="link-btn" data-nav="products">See all products</button>
+                </div>
+                <div class="item-list" id="upcomingList"></div>
+              </div>
+
+              <!-- Category-wise Overview -->
+              <div class="card panel">
+                <div class="panel-header">
+                  <div>
+                    <h2 class="panel-title">Category Overview</h2>
+                    <p class="panel-subtitle">Distribution across product categories</p>
+                  </div>
+                  <span class="subtle-count" id="categoryTotalLabel">6 categories</span>
+                </div>
+                <div class="category-bars" id="categoryOverview"></div>
+              </div>
+            </div>
+
+            <!-- Recently Added Products -->
+            <div class="card panel">
+              <div class="panel-header">
+                <div>
+                  <h2 class="panel-title">Recently Added</h2>
+                  <p class="panel-subtitle">Latest items saved to your inventory</p>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-nav="add">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                  Add new
+                </button>
+              </div>
+              <div class="recent-grid" id="recentlyAddedList"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECTION B: MY PRODUCTS                                        -->
+        <!-- ============================================================= -->
+        <section class="view-section{% if initial_section == 'products' %} is-active{% endif %}" id="section-products" data-section="products">
+          <!-- Filters & Toolbar -->
+          <div class="card toolbar-card">
+            <div class="toolbar-row">
+              <div class="search-box">
+                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                <input type="search" id="searchInput" placeholder="Search by name, category, quantity, or notes..." aria-label="Search products">
+                <button type="button" class="search-clear is-hidden" id="searchClearBtn" aria-label="Clear search">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+                </button>
+              </div>
+
+              <div class="toolbar-controls">
+                <select id="categoryFilter" class="select-input" aria-label="Filter by category">
+                  <option value="all">All Categories</option>
+                  {% for cat in categories %}
+                  <option value="{{ cat }}">{{ cat }}</option>
+                  {% endfor %}
+                </select>
+
+                <select id="statusFilter" class="select-input" aria-label="Filter by expiry status">
+                  <option value="all">All Statuses</option>
+                  <option value="expired">Expired</option>
+                  <option value="today">Expires Today</option>
+                  <option value="soon">Expiring Soon</option>
+                  <option value="safe">Safe</option>
+                </select>
+
+                <select id="sortSelect" class="select-input" aria-label="Sort products">
+                  <option value="expiry_asc">Expiry: Soonest First</option>
+                  <option value="expiry_desc">Expiry: Latest First</option>
+                  <option value="name_asc">Name: A to Z</option>
+                  <option value="name_desc">Name: Z to A</option>
+                  <option value="recent">Recently Added</option>
+                </select>
+
+                <div class="view-toggle" role="group" aria-label="Layout toggle">
+                  <button type="button" class="toggle-btn" id="viewTableBtn" data-view="table" title="Table view" aria-label="Table view">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M3 12h18"/><path d="M3 18h18"/></svg>
+                  </button>
+                  <button type="button" class="toggle-btn" id="viewGridBtn" data-view="grid" title="Card view" aria-label="Card view">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="toolbar-meta">
+              <div class="status-chips" id="quickStatusChips">
+                <button type="button" class="chip is-active" data-status-chip="all">All</button>
+                <button type="button" class="chip chip-expired" data-status-chip="expired">Expired</button>
+                <button type="button" class="chip chip-today" data-status-chip="today">Expires Today</button>
+                <button type="button" class="chip chip-soon" data-status-chip="soon">Expiring Soon</button>
+                <button type="button" class="chip chip-safe" data-status-chip="safe">Safe</button>
+              </div>
+              <div class="toolbar-right-meta">
+                <span class="result-count" id="productsResultCount">0 products</span>
+                <button type="button" class="link-btn is-hidden" id="resetFiltersBtn">Reset filters</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Products Table View -->
+          <div class="card table-card" id="productsTableWrap">
+            <div class="table-responsive">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Product</th>
+                    <th>Category</th>
+                    <th>Expiry Date</th>
+                    <th>Days Remaining</th>
+                    <th>Status</th>
+                    <th class="th-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="productsTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Products Card Grid View -->
+          <div class="products-grid is-hidden" id="productsGridWrap"></div>
+
+          <!-- Empty State for My Products -->
+          <div class="card empty-state is-hidden" id="productsEmptyState">
+            <div class="empty-illustration">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            </div>
+            <h3 id="productsEmptyTitle">No products yet</h3>
+            <p id="productsEmptyText">Add your first item to start tracking expiry dates effortlessly.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn btn-primary" id="productsEmptyAddBtn" data-nav="add">Add Product</button>
+              <button type="button" class="btn btn-secondary is-hidden" id="productsEmptyResetBtn">Clear Filters</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECTION C: ADD PRODUCT                                        -->
+        <!-- ============================================================= -->
+        <section class="view-section{% if initial_section == 'add' %} is-active{% endif %}" id="section-add" data-section="add">
+          <div class="form-layout">
+            <div class="card form-card">
+              <div class="form-header">
+                <h2>Add a New Product</h2>
+                <p>Enter product details below. Fields marked with <span class="req">*</span> are required.</p>
+              </div>
+
+              <form id="addProductForm" novalidate>
+                <div class="form-grid">
+                  <div class="form-group span-2">
+                    <label for="addName">Product Name <span class="req">*</span></label>
+                    <input type="text" id="addName" name="name" maxlength="120" placeholder="e.g., Fresh Almond Milk, Ibuprofen 200mg" required>
+                    <span class="field-error" id="err-add-name"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="addCategory">Category <span class="req">*</span></label>
+                    <select id="addCategory" name="category" required>
+                      <option value="">Select a category...</option>
+                      {% for cat in categories %}
+                      <option value="{{ cat }}">{{ cat }}</option>
+                      {% endfor %}
+                    </select>
+                    <span class="field-error" id="err-add-category"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="addExpiryDate">Expiry Date <span class="req">*</span></label>
+                    <input type="date" id="addExpiryDate" name="expiry_date" required>
+                    <span class="field-hint" id="addExpiryPreview">Select a date to preview expiry status.</span>
+                    <span class="field-error" id="err-add-expiry_date"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="addPurchaseDate">Purchase Date <span class="optional-tag">Optional</span></label>
+                    <input type="date" id="addPurchaseDate" name="purchase_date">
+                    <span class="field-error" id="err-add-purchase_date"></span>
+                  </div>
+
+                  <div class="form-group">
+                    <label for="addQuantity">Quantity <span class="optional-tag">Optional</span></label>
+                    <input type="text" id="addQuantity" name="quantity" maxlength="60" placeholder="e.g., 2 cartons, 500 g, 1 bottle">
+                    <span class="field-error" id="err-add-quantity"></span>
+                  </div>
+
+                  <div class="form-group span-2">
+                    <label for="addNotes">Notes <span class="optional-tag">Optional</span></label>
+                    <textarea id="addNotes" name="notes" rows="3" maxlength="500" placeholder="Storage tips, batch code, opened date, or reminder notes..."></textarea>
+                    <div class="notes-footer">
+                      <span class="field-error" id="err-add-notes"></span>
+                      <span class="char-count" id="addNotesCount">0/500</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-actions">
+                  <button type="submit" class="btn btn-primary" id="addSubmitBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
+                    Save Product
+                  </button>
+                  <button type="reset" class="btn btn-secondary" id="addResetBtn">Clear Form</button>
+                  <button type="button" class="btn btn-ghost" data-nav="products">Cancel</button>
+                </div>
+              </form>
+            </div>
+
+            <!-- Helpful Guidance Card -->
+            <div class="form-aside">
+              <div class="card aside-card">
+                <h3>How Status Works</h3>
+                <p class="aside-desc">ExpiryEye calculates each product's status dynamically against today's date:</p>
+                <ul class="status-legend">
+                  <li><span class="badge badge-expired"><span class="dot"></span>Expired</span><span>Before today's date</span></li>
+                  <li><span class="badge badge-today"><span class="dot"></span>Expires Today</span><span>Matches today's date</span></li>
+                  <li><span class="badge badge-soon"><span class="dot"></span>Expiring Soon</span><span id="legendSoonText">{% if settings.reminder_days == 1 %}1 day left{% else %}1–{{ settings.reminder_days }} days left{% endif %}</span></li>
+                  <li><span class="badge badge-safe"><span class="dot"></span>Safe</span><span id="legendSafeText">More than {{ settings.reminder_days }} days left</span></li>
+                </ul>
+              </div>
+              <div class="card aside-card">
+                <h3>Quick Tip</h3>
+                <p class="aside-desc">For opened cosmetics or sauces, enter the <strong>Period After Opening</strong> date as the expiry date and mention the original date in Notes.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECTION D: NOTIFICATIONS                                      -->
+        <!-- ============================================================= -->
+        <section class="view-section{% if initial_section == 'notifications' %} is-active{% endif %}" id="section-notifications" data-section="notifications">
+          <div class="card notif-header-card">
+            <div class="notif-header-left">
+              <h2>Expiry Reminders</h2>
+              <p id="notifSubtitle">Showing expired items, items expiring today, and items expiring within {{ settings.reminder_days }} days.</p>
+            </div>
+            <div class="notif-header-actions">
+              <button type="button" class="btn btn-secondary btn-sm is-hidden" id="restoreNotifsBtn">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                Restore Dismissed (<span id="dismissedNotifsCount">0</span>)
+              </button>
+              <button type="button" class="btn btn-secondary btn-sm is-hidden" id="dismissAllNotifsBtn">
+                Dismiss All
+              </button>
+            </div>
+          </div>
+
+          <div class="notif-summary-pills" id="notifSummaryPills">
+            <span class="summary-pill pill-expired"><span class="dot"></span><strong id="notifCountExpired">0</strong> Expired</span>
+            <span class="summary-pill pill-today"><span class="dot"></span><strong id="notifCountToday">0</strong> Expires Today</span>
+            <span class="summary-pill pill-soon"><span class="dot"></span><strong id="notifCountSoon">0</strong> Expiring Soon</span>
+          </div>
+
+          <div class="notifications-list" id="notificationsList"></div>
+
+          <div class="card empty-state is-hidden" id="notificationsEmpty">
+            <div class="empty-illustration empty-success">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+            </div>
+            <h3>You're all caught up!</h3>
+            <p id="notificationsEmptyText">No active expiry reminders right now. Everything tracked is either safe or already dismissed.</p>
+            <div class="empty-actions">
+              <button type="button" class="btn btn-secondary is-hidden" id="emptyRestoreNotifsBtn">Restore Dismissed Reminders</button>
+              <button type="button" class="btn btn-primary" data-nav="products">View My Products</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================= -->
+        <!-- SECTION E: SETTINGS                                           -->
+        <!-- ============================================================= -->
+        <section class="view-section{% if initial_section == 'settings' %} is-active{% endif %}" id="section-settings" data-section="settings">
+          <div class="settings-grid">
+            <form id="settingsForm" class="settings-main" novalidate>
+              <!-- Reminder Preferences -->
+              <div class="card settings-card">
+                <div class="settings-card-header">
+                  <h2>Reminder Preferences</h2>
+                  <p>Control when products appear as Expiring Soon and which alerts show in Notifications.</p>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingReminderDays">Expiring Soon Window (Days)</label>
+                    <p>Products with 1 to this many days remaining trigger warnings. Default is 7 days.</p>
+                  </div>
+                  <div class="setting-control reminder-control">
+                    <div class="preset-pills" id="reminderPresets">
+                      <button type="button" class="preset-btn" data-days="3">3d</button>
+                      <button type="button" class="preset-btn" data-days="5">5d</button>
+                      <button type="button" class="preset-btn" data-days="7">7d</button>
+                      <button type="button" class="preset-btn" data-days="14">14d</button>
+                      <button type="button" class="preset-btn" data-days="30">30d</button>
+                    </div>
+                    <input type="number" id="settingReminderDays" min="1" max="30" step="1" class="num-input" aria-label="Reminder days">
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingNotifyExpired">Expired Product Alerts</label>
+                    <p>Show critical reminders for items already past their expiry date.</p>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="settingNotifyExpired">
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingNotifyToday">Expiring Today Alerts</label>
+                    <p>Highlight products that expire on today's date.</p>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="settingNotifyToday">
+                    <span class="slider"></span>
+                  </label>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingNotifySoon">Expiring Soon Alerts</label>
+                    <p>Notify about products approaching expiry within your selected window.</p>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="settingNotifySoon">
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <!-- Display Preferences -->
+              <div class="card settings-card">
+                <div class="settings-card-header">
+                  <h2>Application Preferences</h2>
+                  <p>Customize how ExpiryEye displays your inventory and dates.</p>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingOwnerName">Display Name <span class="optional-tag">Optional</span></label>
+                    <p>Shown in your dashboard greeting.</p>
+                  </div>
+                  <div class="setting-control">
+                    <input type="text" id="settingOwnerName" maxlength="50" placeholder="e.g., Alex" class="text-input-compact">
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingDefaultView">Default Products Layout</label>
+                    <p>Choose between a compact table or visual card grid.</p>
+                  </div>
+                  <div class="setting-control">
+                    <select id="settingDefaultView" class="select-input">
+                      <option value="table">Table view</option>
+                      <option value="grid">Card grid view</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingDefaultSort">Default Sort Order</label>
+                    <p>Initial sorting applied on the My Products page.</p>
+                  </div>
+                  <div class="setting-control">
+                    <select id="settingDefaultSort" class="select-input">
+                      <option value="expiry_asc">Expiry: Soonest First</option>
+                      <option value="expiry_desc">Expiry: Latest First</option>
+                      <option value="name_asc">Name: A to Z</option>
+                      <option value="name_desc">Name: Z to A</option>
+                      <option value="recent">Recently Added</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <label for="settingDateFormat">Date Format</label>
+                    <p>Format used across dashboards, tables, and notifications.</p>
+                  </div>
+                  <div class="setting-control">
+                    <select id="settingDateFormat" class="select-input">
+                      <option value="medium">Dec 26, 2026</option>
+                      <option value="dmy">26/12/2026</option>
+                      <option value="iso">2026-12-26</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="settings-footer-actions">
+                  <button type="submit" class="btn btn-primary" id="saveSettingsBtn">Save Preferences</button>
+                </div>
+              </div>
+            </form>
+
+            <!-- Data Management & About -->
+            <div class="settings-aside">
+              <div class="card settings-card">
+                <div class="settings-card-header">
+                  <h2>Data &amp; Backup</h2>
+                  <p>All records are persisted locally in SQLite (<code>database.db</code>).</p>
+                </div>
+                <div class="data-actions">
+                  <a href="/api/export/csv" class="btn btn-secondary btn-full" id="exportCsvBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                    Export Products to CSV
+                  </a>
+                  <button type="button" class="btn btn-secondary btn-full" id="settingsRestoreNotifsBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    Restore Dismissed Alerts
+                  </button>
+                  <button type="button" class="btn btn-danger-outline btn-full" id="clearAllBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                    Clear All Products
+                  </button>
+                </div>
+              </div>
+
+              <div class="card settings-card about-card">
+                <div class="about-brand">
+                  <img src="{{ url_for('static', filename='images/logo.svg') }}" alt="ExpiryEye" class="about-logo">
+                  <div>
+                    <h3>ExpiryEye</h3>
+                    <span class="about-version">Version 1.0 • Local Edition</span>
+                  </div>
+                </div>
+                <p class="about-desc">Smart Expiry Date Manager designed to help households reduce food waste, save money, and avoid using expired products.</p>
+                <div class="stack-tags">
+                  <span>HTML5</span>
+                  <span>CSS3</span>
+                  <span>Vanilla JS</span>
+                  <span>Python Flask</span>
+                  <span>SQLite</span>
+                </div>
+                <div class="future-note">
+                  <strong>Extensible reminders:</strong> In-app notifications are generated through a dedicated backend service so email or browser push reminders can be connected later with zero changes to your product data.
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- EDIT PRODUCT MODAL                                                -->
+  <!-- ================================================================= -->
+  <div class="modal-backdrop is-hidden" id="editModal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="editModalTitle">Edit Product</h2>
+        <button type="button" class="icon-btn" id="editModalClose" aria-label="Close modal">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <form id="editProductForm" novalidate>
+        <input type="hidden" id="editId">
+        <div class="form-grid modal-body">
+          <div class="form-group span-2">
+            <label for="editName">Product Name <span class="req">*</span></label>
+            <input type="text" id="editName" name="name" maxlength="120" required>
+            <span class="field-error" id="err-edit-name"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="editCategory">Category <span class="req">*</span></label>
+            <select id="editCategory" name="category" required>
+              <option value="">Select a category...</option>
+              {% for cat in categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
+            <span class="field-error" id="err-edit-category"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="editExpiryDate">Expiry Date <span class="req">*</span></label>
+            <input type="date" id="editExpiryDate" name="expiry_date" required>
+            <span class="field-hint" id="editExpiryPreview"></span>
+            <span class="field-error" id="err-edit-expiry_date"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="editPurchaseDate">Purchase Date <span class="optional-tag">Optional</span></label>
+            <input type="date" id="editPurchaseDate" name="purchase_date">
+            <span class="field-error" id="err-edit-purchase_date"></span>
+          </div>
+
+          <div class="form-group">
+            <label for="editQuantity">Quantity <span class="optional-tag">Optional</span></label>
+            <input type="text" id="editQuantity" name="quantity" maxlength="60">
+            <span class="field-error" id="err-edit-quantity"></span>
+          </div>
+
+          <div class="form-group span-2">
+            <label for="editNotes">Notes <span class="optional-tag">Optional</span></label>
+            <textarea id="editNotes" name="notes" rows="3" maxlength="500"></textarea>
+            <div class="notes-footer">
+              <span class="field-error" id="err-edit-notes"></span>
+              <span class="char-count" id="editNotesCount">0/500</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" id="editModalCancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="editSaveBtn">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================================================================= -->
+  <!-- CONFIRM DELETE / CLEAR MODAL                                      -->
+  <!-- ================================================================= -->
+  <div class="modal-backdrop is-hidden" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle">
+    <div class="modal modal-sm">
+      <div class="modal-header">
+        <h2 id="confirmModalTitle">Confirm Deletion</h2>
+        <button type="button" class="icon-btn" id="confirmModalClose" aria-label="Close confirmation dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body-confirm">
+        <div class="confirm-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" x2="12" y1="9" y2="13"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+        </div>
+        <p id="confirmModalMessage">Are you sure you want to delete this item? This action cannot be undone.</p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="confirmModalCancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmModalConfirm">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Bootstrapped Initial Server State -->
+  <script id="initialState" type="application/json">{{ bootstrap | tojson }}</script>
+  <script src="{{ url_for('static', filename='js/script.js') }}"></script>
+</body>
+</html>
