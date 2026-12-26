@@ -1,0 +1,23 @@
+# Git & local environments
+.git
+.gitignore
+.venv
+venv
+env
+__pycache__
+*.py[cod]
+*$py.class
+
+# Local SQLite databases (avoid baking local data into container image)
+database.db
+database.db-journal
+database.db-wal
+database.db-shm
+
+# Docs & editor files
+README.md
+.vscode
+.idea
+.env
+Thumbs.db
+.DS_Store
